@@ -78,8 +78,50 @@ Debug uses the corresponding Debug build directory, build type and apps/Debug.
 
 ## Run the application
 
-Select exactly one input source. Camera indices depend on the backend and host.
-For a first live test, explicitly choose camera 0:
+### Graphical start and camera selection
+
+The current application is a native Windows GUI with an SDL2/Skia settings
+window and recognition dashboard. Start it without arguments to load the
+saved JSON settings. On the first launch, or if the settings are invalid,
+the graphical settings dialog opens automatically.
+
+```cmd
+apps\Release\deckkernel_camera_recognition_test.exe
+```
+
+Force the settings dialog to open:
+
+```cmd
+apps\Release\deckkernel_camera_recognition_test.exe --settings
+```
+
+| Setting | Available values |
+|---|---|
+| Camera device | Enumerated camera names and indices |
+| Resolution | 3840 x 2160, 2560 x 1440, 1920 x 1080, 1280 x 720, 640 x 480 |
+| Frame rate | 30, 25, 20, 15 FPS |
+| Card top edge | Automatic, Top, Bottom, Left, Right |
+| Save event images | Enabled / Disabled |
+| Verbose diagnostics | Enabled / Disabled |
+| Table autofocus | Enabled / Disabled |
+
+Use the left/right arrows to change values, Up/Down to select a field,
+Enter or Start camera to accept, and Escape to cancel. The dialog enumerates
+devices without opening them. Resolution and frame rate are requests;
+the camera driver determines the actual negotiated mode. Graphical startup
+selects DirectShow and enables database-backed artwork matching.
+
+The accepted configuration is persisted in
+`.cache/camera-recognition/camera-settings.json`, relative to the working
+directory. The running dashboard also exposes Options (keyboard O).
+Changes to capture settings are saved for the next start, not applied by
+reopening the camera during an active session.
+
+### Explicit diagnostic and replay modes
+
+For explicit input modes, select exactly one input source. Camera indices
+depend on the backend and host. To bypass the graphical settings and choose
+camera 0 directly:
 
 ```cmd
 apps\Release\deckkernel_camera_recognition_test.exe --camera=0 --verbose
