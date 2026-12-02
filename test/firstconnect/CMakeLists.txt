@@ -115,6 +115,7 @@ target_include_directories(
    deckkernel_scryfall_postgres_test
    PRIVATE
       "${CMAKE_CURRENT_LIST_DIR}"
+      "${DECKKERNEL_ROOT}/adecc-core-lib"
       "${DECKKERNEL_ROOT}/adecc-core-lib/adecc/cpp_core"
       "${DECKKERNEL_ROOT}/adecc-core-lib/adecc/postgre"
 )
