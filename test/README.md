@@ -29,3 +29,9 @@ Motivation, build, install, run and verification guide:
 Docs\build\FIRST_CONNECTION_TEST.md
 ```
 
+
+## Camera recognition
+
+Sources: `test/camerarecognition`.
+
+[Build, recognition architecture and verification guide](../Docs/build/CAMERA_RECOGNITION.md).

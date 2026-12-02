@@ -9,6 +9,7 @@ documentation server.
 - [Scryfall data model](Docs/model/SCRYFALL_DATA_MODEL.md)
 - [Documentation server build](Docs/build/DOCU_SERVER.md)
 - [First connection build and test](Docs/build/FIRST_CONNECTION_TEST.md)
+- [Camera recognition and card identification](Docs/build/CAMERA_RECOGNITION.md)
 
 Local executable deployments are written below `apps/Debug` or `apps/Release`.
 The `apps/` directory is intentionally not tracked by Git.
