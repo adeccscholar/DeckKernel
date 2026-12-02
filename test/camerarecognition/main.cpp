@@ -1789,7 +1789,7 @@ public:
       m_boFullFallbackStarted=true;
       m_strStatus="OCR UNRESOLVED - trying complete-card reference";
       m_artwork->SearchFullCard(m_capture.Image(),*m_ocrCard,
-         m_boKnownUpright);
+         m_boKnownUpright && !AutomaticOrientation());
       deckkernel::camera::Trace("[CAM-FALLBACK] card={} full-card queued",
          *m_ocrCard);
 #endif
@@ -2103,6 +2103,8 @@ public:
          }
          return;
       }
+      if(!result->boCandidateSelection && result->boFullCardAttempted)
+         m_boFullFallbackStarted=true;
       if(!result->boCandidateSelection && result->boArtworkRecognized)
          m_boArtworkRecognized=true;
       if(!result->boCandidateSelection && result->boOcrNameRecognized)
@@ -2127,16 +2129,18 @@ public:
             deckkernel::camera::RecognitionPhase::Printing);
       else if(m_identity.Count()==0 && !result->boCandidateSelection) {
          SetPhase(deckkernel::camera::RecognitionPhase::Unresolved);
-         if(!result->boSplitWest && !m_boNameOcrStarted &&
-            !m_boFullFallbackStarted &&
-            !result->strStatus.starts_with("OCR NAME")) {
-            StartNameOcr();
-            // OCR may be unavailable in minimal builds.
-            if(!m_boNameOcrStarted)StartFullCardFallback();
-         }
-         else if(!result->boSplitWest &&
-            result->strStatus.starts_with("OCR NAME")) {
-            StartFullCardFallback();
+         // An OCR lookup is supplementary and must remain reachable even
+         // after a failed special-layout or complete-card visual search.
+         // Database errors are not an inconclusive visual result.
+         if(!result->strStatus.starts_with("RECOGNITION ERROR:")) {
+            if(!m_boNameOcrStarted &&
+               !result->strStatus.starts_with("OCR NAME")) {
+               StartNameOcr();
+               if(!m_boNameOcrStarted)StartFullCardFallback();
+            }
+            else if(result->strStatus.starts_with("OCR NAME")) {
+               StartFullCardFallback();
+            }
          }
       }
       if(!result->strName.empty())m_strName=result->strName;
@@ -2416,7 +2420,8 @@ public:
          }
          m_artwork->Search(m_capture.Image(),*m_ocrCard,
             m_save?m_root:std::filesystem::path{},
-            m_boKnownUpright,aSplitFirst,aSplitSecond,strSplitOcr,
+            m_boKnownUpright && !AutomaticOrientation(),
+            aSplitFirst,aSplitSecond,strSplitOcr,
             strSplitTitle,strSplitSecondTitle);
       }
       else {

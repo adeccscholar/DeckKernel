@@ -76,6 +76,7 @@ namespace deckkernel::camera {
       bool boOcrNameRecognized{};
       bool boSplitWest{};
       unsigned uSelectionSerial{};
+      bool boFullCardAttempted{};
    };
 
    /** \brief Image-index consumer running outside the capture thread.
@@ -1651,7 +1652,7 @@ namespace deckkernel::camera {
 
       /**
       \brief Last-resort comparison against complete printing images.
-      \details Runs only after OCR title lookup fails, or explicit deep search.
+      \details Runs after artwork matching is inconclusive, before title OCR.
       \param pConnection Dedicated matcher connection.
       \param aTask Immutable frozen-card search task.
       \returns Corroborated visual evidence or unresolved result.
@@ -1659,13 +1660,17 @@ namespace deckkernel::camera {
       */
       CardImageMatchResult MatchFullCard(PGconn* pConnection,
          Task const& aTask) {
-         cv::Mat aCard=aTask.aCard;
          std::optional<CardImageMatchResult> optBest;
          int iBestOrb = -1, iBestHash = 65;
-         aCard = aTask.aCard;
          for(int iOrientation : {0, 180}) {
             if(aTask.boKnownUpright && iOrientation==180)break;
             if(Cancelled(aTask.uEvent))return CardImageMatchResult{aTask.uEvent};
+            cv::Mat aCard=aTask.aCard;
+            if(iOrientation==180) {
+               cv::Mat aRotated;
+               cv::rotate(aTask.aCard,aRotated,cv::ROTATE_180);
+               aCard=std::move(aRotated);
+            }
             Publish(CardImageMatchResult{
                aTask.uEvent,std::format("ARTWORK NOT FOUND - full card {} deg",iOrientation),
                "Searching complete-card index",false});
@@ -1684,18 +1689,18 @@ namespace deckkernel::camera {
                iBestHash = vecMatches.front().iHash;
                optBest = std::move(aResult);
             }
-            if(iOrientation == 0) {
-               cv::rotate(aCard, aCard, cv::ROTATE_180);
-            }
          }
          if(optBest) {
+            optBest->boFullCardAttempted=true;
             LoadReference(pConnection,*optBest);
             return std::move(*optBest);
          }
-         return CardImageMatchResult{aTask.uEvent,
+         CardImageMatchResult aResult{aTask.uEvent,
             deckkernel::camera::TraceEnabled()?DiagnoseIndex(pConnection):
                "NO VISUAL MATCH - OCR fallback",
             "Edition not verified"};
+         aResult.boFullCardAttempted=true;
+         return aResult;
       }
 
       CardImageMatchResult Match(PGconn* pConnection, Task const& aTask) {
@@ -1712,13 +1717,18 @@ namespace deckkernel::camera {
             if(aTask.boKnownUpright && iOrientation==180)break;
             if(Cancelled(aTask.uEvent))return CardImageMatchResult{aTask.uEvent};
             cv::Mat aOriented=aTask.aCard;
-            if(iOrientation==180)
-               cv::rotate(aTask.aCard,aOriented,cv::ROTATE_180);
+            if(iOrientation==180) {
+               cv::Mat aRotated;
+               cv::rotate(aTask.aCard,aRotated,cv::ROTATE_180);
+               aOriented=std::move(aRotated);
+            }
             for(int iVariant=0;iVariant<2;++iVariant) {
                if(Cancelled(aTask.uEvent))return CardImageMatchResult{aTask.uEvent};
                // Normal mode evaluates the measured crop first. A strong
                // illustration match need not pay for three other SQL scans.
-               if(optArtworkChoice &&
+               if(!deckkernel::camera::DeepSearchEnabled() &&
+                  optArtworkChoice &&
+                  optArtworkChoice->iOrientation==iOrientation &&
                   optArtworkChoice->aRanked.iOrb>=25 &&
                   optArtworkChoice->aRanked.iHash<=20)break;
                ArtworkRegion const aRegion=Artwork(aOriented,iVariant);
@@ -1770,8 +1780,11 @@ namespace deckkernel::camera {
             int const iOrientation=optArtworkChoice->iOrientation;
             Ranked const& aArt=optArtworkChoice->aRanked;
             cv::Mat aOriented=aTask.aCard;
-            if(iOrientation==180)
-               cv::rotate(aTask.aCard,aOriented,cv::ROTATE_180);
+            if(iOrientation==180) {
+               cv::Mat aRotated;
+               cv::rotate(aTask.aCard,aRotated,cv::ROTATE_180);
+               aOriented=std::move(aRotated);
+            }
             CardImageMatchResult aArtworkResult{
                aTask.uEvent,"ARTWORK FOUND - checking concrete printing",
                "Illustration matched; printing not yet identified",false};
@@ -1801,13 +1814,11 @@ namespace deckkernel::camera {
             LoadReference(pConnection,aResult);
             return aResult;
          }
-         // In normal live scanning, a global full-card search over millions
-         // of images is expensive and produces frame/text false positives.
-         // Return quickly and let frozen-image OCR be the last resort.
-         // --deep-search explicitly enables the slow legacy global fallback.
-         if(!deckkernel::camera::DeepSearchEnabled())
-            return CardImageMatchResult{aTask.uEvent,
-               "ARTWORK NOT FOUND - OCR fallback", "Visual evidence insufficient"};
+         // Preserve the complete visual route before title OCR. The
+         // existing artwork corroboration gate still rejects false positives
+         // caused by similar printed frames.
+         deckkernel::camera::Trace("[CAM-FALLBACK] card={} artwork -> full-card",
+            aTask.uEvent);
          return MatchFullCard(pConnection,aTask);
       }
 
@@ -1864,8 +1875,26 @@ namespace deckkernel::camera {
                   Publish(MatchOcrName(aConnection.get(),aTask));
                else if(aTask.boFullCardOnly)
                   Publish(MatchFullCard(aConnection.get(),aTask));
-               else if(!aTask.aSplitFirst.empty())
-                  Publish(MatchSplitWest(aConnection.get(),aTask));
+               else if(!aTask.aSplitFirst.empty()) {
+                  // Split evidence authorizes a specialized attempt, not
+                  // an exclusive terminal route. Do not lose ordinary cards
+                  // if a layout hypothesis is wrong or incomplete.
+                  auto aResult=MatchSplitWest(aConnection.get(),aTask);
+                  if(!Cancelled(aTask.uEvent) && aResult.vecCandidates.empty()) {
+                     deckkernel::camera::Trace(
+                        "[CAM-FALLBACK] card={} split -> ordinary artwork/full-card",
+                        aTask.uEvent);
+                     auto aOrdinary=Match(aConnection.get(),aTask);
+                     if(!aOrdinary.vecCandidates.empty() ||
+                        !aResult.boArtworkRecognized) {
+                        aResult=std::move(aOrdinary);
+                     }
+                     else {
+                        aResult.boFullCardAttempted=aOrdinary.boFullCardAttempted;
+                     }
+                  }
+                  Publish(std::move(aResult));
+               }
                else
                   Publish(Match(aConnection.get(),aTask));
                deckkernel::camera::Trace("[CAM-MATCH] card #{} worker finished elapsed={:.2f}s",

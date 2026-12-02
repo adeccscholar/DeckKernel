@@ -18,8 +18,9 @@ namespace deckkernel::camera {
    inline std::atomic_bool g_boDeepSearch{false};
 
    /**
-   \brief Enable the legacy global full-card fallback independently of logs.
-   \details Normal live scans skip this expensive, weakly discriminating pass.
+   \brief Evaluate all artwork windows independently of logs.
+   \details The normal visual fallback is always available; deep search also
+      disables the strong-artwork early exit within each orientation.
    \param boEnabled Explicit --deep-search option.
    \returns Nothing.
    \throw None.
@@ -29,7 +30,7 @@ namespace deckkernel::camera {
    }
 
    /**
-   \brief Test whether exhaustive full-card matching is requested.
+   \brief Test whether exhaustive artwork-window matching is requested.
    \returns True for --deep-search.
    \throw None.
    */
